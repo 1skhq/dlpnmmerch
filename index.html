@@ -17,7 +17,6 @@
   header{background:var(--putih);border-bottom:1.5px solid var(--hitam);position:sticky;top:0;z-index:40}
   .nav{max-width:960px;margin:0 auto;padding:16px 20px;display:flex;justify-content:space-between;align-items:center}
   .brand{display:flex;align-items:center;gap:10px}
-  /* --- LOGO: ganti isi .brand-mark (huruf "D") atau pakai <img> lihat komentar di HTML --- */
   .brand-mark{width:34px;height:34px;border:1.5px solid var(--hitam);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;letter-spacing:-.02em;overflow:hidden}
   .brand-mark img{width:100%;height:100%;object-fit:cover;display:block}
   .brand-name{font-weight:700;font-size:16px;letter-spacing:.12em;text-transform:uppercase}
@@ -107,7 +106,8 @@
   .kursor-ketik::after{content:'▌';animation:kedip .8s steps(1) infinite;margin-left:1px}
   @keyframes kedip{50%{opacity:0}}
   @keyframes munculItem{to{opacity:1}}
-  .btn-tutup-info{margin-top:26px;width:100%;justify-content:center}
+  .btn-tutup-info{margin-top:14px;width:100%;justify-content:center}
+  .aksi-info{margin-top:22px;display:flex;flex-direction:column;gap:10px}
 
   /* ============ CARE GUIDE ============ */
   .care{background:var(--putih);border-top:1.5px solid var(--hitam)}
@@ -153,9 +153,6 @@
 <header>
   <div class="nav">
     <div class="brand">
-      <!-- LOGO: untuk mengganti huruf "D", cukup ubah teks di dalam div ini.
-           Untuk memakai gambar logo sendiri, ganti menjadi:
-           <div class="brand-mark"><img src="logo-anda.png" alt="DLPNM"></div> -->
       <div class="brand-mark">D</div>
       <div class="brand-name">DLPNM&nbsp;MERCH</div>
     </div>
@@ -237,6 +234,7 @@
   </div>
   <div class="info-in">
     <div id="info-konten"></div>
+    <div class="aksi-info" id="info-aksi"></div>
     <button class="btn btn-tutup-info" onclick="tutupInfo()">Tutup</button>
   </div>
 </div>
@@ -317,10 +315,18 @@
    ================================================================ */
 const API_URL = 'https://script.google.com/macros/s/AKfycbzpjrNHx5HsmNe-vo7i561HnpQHQt6E51iriYoLhH1b6HzbVNp8wPbApDRHvweNnZ62/exec';
 const BATAS_SCAN_WAJAR = 10;
+const WA_ADMIN = '6285182247816'; // TAMBAHAN
 
 let scanner = null;
 let kameraAktif = false;
 let timerKetik = null;
+let dataTerakhir = null;   // TAMBAHAN: simpan data untuk sertifikat PNG
+let idTerakhirScan = '';   // TAMBAHAN: simpan ID untuk pesan WA otomatis
+
+/* TAMBAHAN: Deteksi link/QR Multi-Scan */
+function isMultiScan(id) {
+  return String(id || '').toUpperCase().startsWith('MULTI-');
+}
 
 /* ---- TAHAP 1: tangkap ?id= dari URL lalu sembunyikan dari address bar ---- */
 (function tahapSatu() {
@@ -329,6 +335,11 @@ let timerKetik = null;
   if (id) {
     sessionStorage.setItem('qr_tahap1', id);
     window.history.replaceState({}, document.title, location.pathname);
+    /* TAMBAHAN: Jika kode MULTI-, langsung verifikasi 1x klik/scan */
+    if (isMultiScan(id)) {
+      jalankanVerifikasi(id);
+      return;
+    }
     document.getElementById('notice-tahap1').style.display = 'block';
     document.getElementById('tag-tahap2').classList.add('on');
   }
@@ -386,11 +397,11 @@ function matikanKamera() {
 
 /* ---- QR terdeteksi: getar, blur kamera, lalu lanjut verifikasi ---- */
 function deteksiBerhasil(id) {
-  if (navigator.vibrate) navigator.vibrate(80); // efek "berdebar" di HP
+  if (navigator.vibrate) navigator.vibrate(80);
   matikanKamera();
   document.getElementById('scan-hint').style.display = 'none';
   const ov = document.getElementById('overlay-kamera');
-  ov.classList.add('blur'); // kamera mem-blur
+  ov.classList.add('blur');
   setTimeout(() => {
     ov.classList.remove('aktif', 'blur');
     jalankanVerifikasi(id);
@@ -412,6 +423,7 @@ function prosesFile(input) {
    ================================================================ */
 async function jalankanVerifikasi(id) {
   if (!id) { alert('QR terbaca, tetapi tidak berisi kode produk yang valid.'); return; }
+  idTerakhirScan = id; // TAMBAHAN
   const ov = document.getElementById('overlay-loading');
   ov.classList.add('aktif');
   let json = null;
@@ -427,10 +439,14 @@ async function jalankanVerifikasi(id) {
     alert('Gagal terhubung ke server. Periksa koneksi internet Anda lalu coba lagi.');
     return;
   }
-  // jeda kecil agar animasi loading terasa (momen "berdebar-debar")
   await new Promise(r => setTimeout(r, 900));
   ov.classList.remove('aktif');
   tampilkanHasil(json);
+}
+
+/* TAMBAHAN: Link WA otomatis terisi ID produk */
+function linkWA(pesan) {
+  return 'https://wa.me/' + WA_ADMIN + '?text=' + encodeURIComponent(pesan);
 }
 
 /* ================================================================
@@ -438,46 +454,176 @@ async function jalankanVerifikasi(id) {
    ================================================================ */
 function tampilkanHasil(json) {
   const konten = document.getElementById('info-konten');
+  const aksi = document.getElementById('info-aksi');
   const ov = document.getElementById('overlay-info');
   let html = '';
+  let aksiHtml = '';
+  dataTerakhir = null;
 
   if (json.status === 'found' && json.ownerFilled) {
     const d = json.data;
-    const duplikat = d.totalScan > BATAS_SCAN_WAJAR;
+    const multi = isMultiScan(d.id); // TAMBAHAN
+    const duplikat = !multi && (d.totalScan > BATAS_SCAN_WAJAR); // TAMBAHAN: multi bebas batas scan
+    dataTerakhir = d;
+
     html += '<div class="status-badge status-asli">'
       + '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg>'
-      + 'Produk Asli &amp; Terdaftar</div>';
+      + (multi ? 'QR Multi-Scan · Resmi' : 'Produk Asli &amp; Terdaftar') + '</div>';
     html += '<h3 data-ketik="' + escAttr(d.nama) + '"></h3>';
     html += '<div class="info-kartu">';
     html += barisKetik('ID Produk', d.id)
       + barisKetik('Ukuran', d.ukuran)
       + barisKetik('Nama Pemilik', d.pemilik)
       + barisKetik('Tanggal Beli', d.tanggal)
-      + barisKetik('Total Scan', d.totalScan + 'x');
+      + barisKetik('Total Scan', d.totalScan + 'x' + (multi ? ' (Bebas Scan)' : ''));
     html += '</div>';
+
     if (duplikat) {
       html += '<div class="peringatan">'
         + '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.5" style="flex:none"><path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17.5v.5"/></svg>'
         + '<div><b>Peringatan:</b> Label ini sudah discan ' + d.totalScan + ' kali — melebihi batas wajar. Hubungi kami via WhatsApp untuk konfirmasi.</div></div>';
+      aksiHtml += '<a class="btn" style="width:100%;justify-content:center" target="_blank" rel="noopener" href="'
+        + linkWA('Halo DLPNM Merch, saya cek ID ' + d.id + ' dan muncul peringatan total scan ' + d.totalScan + 'x. Mohon konfirmasi.')
+        + '">Konfirmasi ke WhatsApp</a>';
     }
+
+    /* TAMBAHAN: Tombol download Sertifikat Keaslian PNG */
+    aksiHtml = '<button class="btn btn-utama" style="width:100%;justify-content:center" onclick="unduhSertifikat()">'
+      + '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>'
+      + 'Simpan Sertifikat Keaslian (PNG)</button>' + aksiHtml;
+
   } else if (json.status === 'found') {
+    const idStok = (json.data && json.data.id) ? json.data.id : idTerakhirScan;
     html += '<div class="status-badge status-stok">'
       + '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.5"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16v.5"/></svg>'
       + 'Stok Resmi · Belum Aktiv</div>';
     html += '<h3 data-ketik="Produk terdaftar sebagai stok resmi"></h3>';
-    html += '<p class="info-catatan info-kartu">Kode <b>' + esc(json.data.id) + '</b> terdaftar di database resmi, namun belum diaktifkan atas nama pemilik. Jika Anda baru membeli produk ini, hubungi penjual untuk aktivasi.</p>';
+    html += '<p class="info-catatan info-kartu">Kode <b>' + esc(idStok) + '</b> terdaftar di database resmi, namun belum diaktifkan atas nama pemilik. Jika Anda baru membeli produk ini, hubungi penjual untuk aktivasi.</p>';
+    aksiHtml += '<a class="btn btn-utama" style="width:100%;justify-content:center" target="_blank" rel="noopener" href="'
+      + linkWA('Halo DLPNM Merch, saya baru beli produk dengan ID ' + idStok + ' (status Belum Aktif). Mohon dibantu aktivasi atas nama saya.')
+      + '">Aktivasi via WhatsApp</a>';
   } else {
     html += '<div class="status-badge status-palsu">'
       + '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>'
       + 'Tidak Terdaftar</div>';
     html += '<h3 data-ketik="Kode tidak terdaftar di database resmi"></h3>';
-    html += '<p class="info-catatan info-kartu">Kode yang Anda pindai tidak ditemukan. Produk berpotensi <b>palsu</b>. Hubungi kami melalui WhatsApp untuk konfirmasi keaslian.</p>';
+    html += '<p class="info-catatan info-kartu">Kode <b>' + esc(idTerakhirScan) + '</b> tidak ditemukan. Produk berpotensi <b>palsu</b>. Hubungi kami melalui WhatsApp untuk konfirmasi keaslian.</p>';
+    aksiHtml += '<a class="btn btn-utama" style="width:100%;justify-content:center" target="_blank" rel="noopener" href="'
+      + linkWA('Halo DLPNM Merch, saya scan kode ' + idTerakhirScan + ' tapi hasilnya Tidak Terdaftar. Mohon bantu pengecekan.')
+      + '">Laporkan / Cek via WhatsApp</a>';
   }
 
   konten.innerHTML = html;
+  aksi.innerHTML = aksiHtml;
   ov.classList.add('aktif');
   ov.scrollTop = 0;
   mulaiKetik();
+}
+
+/* ================================================================
+   TAMBAHAN: GENERATOR SERTIFIKAT KEASLIAN DIGITAL (CANVAS PNG)
+   ================================================================ */
+function unduhSertifikat() {
+  if (!dataTerakhir) return;
+  const d = dataTerakhir;
+  const multi = isMultiScan(d.id);
+  const c = document.createElement('canvas');
+  c.width = 1080;
+  c.height = 1350;
+  const ctx = c.getContext('2d');
+
+  // Background putih + bingkai brutalist
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(68, 68, 960, 1230); // bayangan keras
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(52, 52, 960, 1230);
+  ctx.strokeStyle = '#000000';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(52, 52, 960, 1230);
+
+  // Header
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(52, 52, 960, 130);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '700 42px "Space Grotesk", sans-serif';
+  ctx.fillText('DLPNM MERCH', 100, 132);
+  ctx.font = '500 24px "Space Grotesk", sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText('CERTIFICATE OF AUTHENTICITY', 964, 128);
+  ctx.textAlign = 'left';
+
+  // Badge status
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(100, 236, multi ? 430 : 390, 56);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '700 24px "Space Grotesk", sans-serif';
+  ctx.fillText(multi ? '✓ OFFICIAL MULTI-SCAN PASS' : '✓ VERIFIED ORIGINAL ITEM', 124, 273);
+
+  // Nama artikel (auto-wrap maks 2 baris)
+  ctx.fillStyle = '#000000';
+  ctx.font = '700 62px "Space Grotesk", sans-serif';
+  const kata = String(d.nama || 'Official Merchandise').split(' ');
+  let baris = '', y = 376, jmlBaris = 0;
+  for (let i = 0; i < kata.length; i++) {
+    const tes = baris + kata[i] + ' ';
+    if (ctx.measureText(tes).width > 860 && i > 0) {
+      ctx.fillText(baris.trim(), 100, y);
+      baris = kata[i] + ' ';
+      y += 74;
+      jmlBaris++;
+      if (jmlBaris >= 2) break;
+    } else {
+      baris = tes;
+    }
+  }
+  if (baris.trim() && jmlBaris < 2) ctx.fillText(baris.trim(), 100, y);
+
+  // Garis pemisah
+  const startY = 530;
+  ctx.strokeStyle = '#000000';
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(100, startY); ctx.lineTo(964, startY); ctx.stroke();
+
+  // Tabel data pemilik
+  const rows = [
+    ['ID PRODUK', d.id || '-'],
+    ['UKURAN', d.ukuran || '-'],
+    ['PEMILIK RESMI', d.pemilik || '-'],
+    ['TANGGAL TERDAFTAR', d.tanggal || '-'],
+    ['STATUS DATABASE', multi ? 'RESMI · BEBAS SCAN' : 'ASLI · TERVERIFIKASI']
+  ];
+  let ry = startY + 78;
+  rows.forEach(([lbl, val]) => {
+    ctx.fillStyle = '#777777';
+    ctx.font = '700 22px "Space Grotesk", sans-serif';
+    ctx.fillText(lbl, 100, ry);
+    ctx.fillStyle = '#000000';
+    ctx.font = '700 32px "Space Grotesk", sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(String(val).slice(0, 32), 964, ry + 4);
+    ctx.textAlign = 'left';
+    ctx.strokeStyle = '#E5E5E5';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(100, ry + 34); ctx.lineTo(964, ry + 34); ctx.stroke();
+    ry += 108;
+  });
+
+  // Footer sertifikat
+  ctx.fillStyle = '#666666';
+  ctx.font = '500 22px "Space Grotesk", sans-serif';
+  ctx.fillText('Terverifikasi langsung melalui sistem resmi DLPNM Merch', 100, 1175);
+  ctx.fillStyle = '#000000';
+  ctx.font = '700 26px "Space Grotesk", sans-serif';
+  ctx.fillText('@dlpnmmerch', 100, 1222);
+  ctx.textAlign = 'right';
+  ctx.fillText(location.host || 'DLPNM MERCH', 964, 1222);
+
+  const a = document.createElement('a');
+  a.href = c.toDataURL('image/png');
+  a.download = 'Sertifikat-DLPNM-' + (d.id || 'Produk') + '.png';
+  a.click();
 }
 
 /* ---- Animasi ketik berurutan untuk semua elemen [data-ketik] ---- */
