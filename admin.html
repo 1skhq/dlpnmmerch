@@ -41,8 +41,8 @@
   .notice.aman{border-color:var(--hitam)}
   .notice.bahaya{background:var(--hitam);color:var(--putih)}
 
-  #reader{width:100%;border:1.5px solid var(--garis);margin-top:14px;display:none}
-  #reader video,#reader img{width:100%!important}
+  #reader,#reader-admin{width:100%;border:1.5px solid var(--garis);margin-top:14px;display:none}
+  #reader video,#reader img,#reader-admin video,#reader-admin img{width:100%!important}
 
   /* Login overlay */
   #gate{position:fixed;inset:0;background:var(--putih);z-index:50;display:flex;align-items:center;justify-content:center;padding:20px}
@@ -65,6 +65,33 @@
   #qr-img{width:100%;max-width:280px;border:1.5px solid var(--hitam);background:var(--putih);display:none;margin:16px 0}
   .url-box{display:flex;gap:8px;margin-top:12px}
   .url-box input{flex:1;font-size:13px}
+
+  /* === TAMBAHAN: Statistik, Mode Multi-Scan & Batch Print === */
+  .stats-bar{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:16px}
+  @media(max-width:520px){.stats-bar{grid-template-columns:repeat(2,1fr)}}
+  .stat-box{border:1.5px solid var(--hitam);padding:12px;background:var(--abu)}
+  .stat-box span{display:block;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:#666}
+  .stat-box b{font-size:22px;line-height:1.2}
+  .stat-box.alert{background:var(--hitam);color:var(--putih)}
+  .stat-box.alert span{color:#bbb}
+
+  .mode-bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+  .mode-btn{flex:1;justify-content:center;min-width:140px}
+  .mode-info{font-size:12px;color:#555;padding:10px 12px;border:1px dashed var(--hitam);background:var(--putih);margin-bottom:10px}
+  .badge-multi{display:inline-block;font-size:9px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
+    border:1px solid var(--hitam);padding:1px 5px;margin-left:4px}
+
+  .batch-box{margin-top:24px;padding-top:20px;border-top:1.5px dashed var(--hitam)}
+  .batch-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px;margin-top:16px}
+  .batch-item{border:1.5px solid var(--hitam);background:var(--putih);padding:10px;text-align:center;page-break-inside:avoid}
+  .batch-item img{width:100%;height:auto;display:block;margin-bottom:6px}
+  .batch-item div{font-size:11px;font-weight:700;letter-spacing:.06em;word-break:break-all}
+
+  @media print{
+    body *{visibility:hidden}
+    #batch-print-area,#batch-print-area *{visibility:visible}
+    #batch-print-area{position:absolute;left:0;top:0;width:100%;display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:10px}
+  }
 
   .loading{display:none;align-items:center;gap:10px;font-size:14px;padding:12px 0}
   .spinner{width:15px;height:15px;border:2px solid var(--garis);border-top-color:var(--hitam);border-radius:50%;animation:putar .7s linear infinite}
@@ -122,14 +149,14 @@
   </section>
 
   <!-- ============ FORM INPUT / EDIT ============ -->
-  <section>
+  <section id="sec-form">
     <h2>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.5"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
       Form Data Pemilik
     </h2>
     <div class="kotak">
       <label>ID Produk (otomatis dari scan)</label>
-      <input type="text" id="f-id" placeholder="Contoh: AUTH-001">
+      <input type="text" id="f-id" placeholder="Contoh: AUTH-001 atau MULTI-001">
       <div class="grid2">
         <div><label>Nama Artikel</label><input type="text" id="f-nama" placeholder="Contoh: Tee — White Logo"></div>
         <div><label>Ukuran</label>
@@ -140,7 +167,7 @@
         </div>
       </div>
       <div class="grid2">
-        <div><label>Nama Pemilik</label><input type="text" id="f-pemilik" placeholder="Nama pembeli"></div>
+        <div><label>Nama Pemilik</label><input type="text" id="f-pemilik" placeholder="Nama pembeli / Keterangan Multi-Scan"></div>
         <div><label>Tanggal Beli</label><input type="date" id="f-tanggal"></div>
       </div>
       <div style="display:flex;gap:10px;margin-top:20px;flex-wrap:wrap">
@@ -160,6 +187,8 @@
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="1"/><path d="M3 9h18M3 15h18M9 3v18"/></svg>
       Data Produk &amp; Pemilik
     </h2>
+    <!-- TAMBAHAN: Ringkasan Statistik -->
+    <div class="stats-bar" id="stats-bar"></div>
     <div class="cari">
       <input type="text" id="cari" placeholder="Cari ID Produk atau Nama Pemilik…" oninput="renderTabel()">
     </div>
@@ -183,17 +212,52 @@
       Pembuat Link &amp; QR Code
     </h2>
     <div class="kotak">
+      <!-- TAMBAHAN: Pilih Mode Standar vs Multi-Scan -->
+      <label style="margin-top:0">Pilih Jenis Link / QR</label>
+      <div class="mode-bar">
+        <button class="btn btn-kecil btn-utama mode-btn" id="mode-standar" onclick="setModeQR('standar')">Label Produk (Standar)</button>
+        <button class="btn btn-kecil mode-btn" id="mode-multi" onclick="setModeQR('multi')">Multi-Scan (Bebas Scan)</button>
+      </div>
+      <div class="mode-info" id="mode-info">
+        <b>Mode Standar (AUTH-):</b> Wajib 2x scan (anti-copy) dan memunculkan peringatan jika scan melebihi 10x.
+      </div>
+
       <label>Ketik kode seri baru</label>
-      <input type="text" id="qr-kode" placeholder="Contoh: AUTH-014" oninput="buatQR()">
+      <div class="url-box" style="margin-top:0">
+        <input type="text" id="qr-kode" placeholder="Contoh: AUTH-014" oninput="buatQR()">
+        <button class="btn btn-kecil" onclick="isiKodeOtomatis()">Auto ID</button>
+      </div>
       <div class="url-box">
         <input type="text" id="qr-url" readonly placeholder="URL akan muncul di sini">
         <button class="btn btn-kecil" onclick="salinURL()">Salin</button>
       </div>
       <img id="qr-img" alt="QR Code">
-      <button class="btn btn-utama" id="btn-unduh" style="display:none" onclick="unduhQR()">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>
-        Download QR Code (PNG)
-      </button>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button class="btn btn-utama" id="btn-unduh" style="display:none" onclick="unduhQR()">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>
+          Download QR Code (PNG)
+        </button>
+        <button class="btn" id="btn-ke-form" style="display:none" onclick="kirimKeForm()">
+          Daftarkan Kode Ini ke Form
+        </button>
+      </div>
+
+      <!-- TAMBAHAN: Pembuat QR Massal (Batch Siap Cetak) -->
+      <div class="batch-box">
+        <label style="margin-top:0">Buat QR Massal (Siap Cetak / Simpan PDF)</label>
+        <div class="grid2">
+          <div><label>Prefix Kode</label><input type="text" id="batch-prefix" value="AUTH-" placeholder="AUTH- atau MULTI-"></div>
+          <div class="grid2" style="gap:8px">
+            <div><label>Mulai No.</label><input type="number" id="batch-start" value="1" min="1"></div>
+            <div><label>Sampai No.</label><input type="number" id="batch-end" value="8" min="1"></div>
+          </div>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
+          <button class="btn btn-kecil btn-utama" onclick="buatBatchQR()">Generate Massal</button>
+          <button class="btn btn-kecil" id="btn-cetak-batch" style="display:none" onclick="window.print()">Cetak / Save PDF</button>
+        </div>
+        <div class="batch-grid" id="batch-print-area"></div>
+      </div>
     </div>
   </section>
 </div>
@@ -211,6 +275,7 @@ let pinAdmin = '';
 let semuaData = [];
 let tampilSemua = false;
 let scanner = null, kameraAktif = false;
+let modeQR = 'standar'; // TAMBAHAN: 'standar' atau 'multi'
 
 /* ===================== LOGIN ===================== */
 async function login() {
@@ -219,7 +284,7 @@ async function login() {
   const json = await api({ action: 'login', pin: pin });
   if (json.valid) {
     pinAdmin = pin;
-    localStorage.setItem('auth_pin', pin); // sesi tersimpan, tak perlu login ulang
+    localStorage.setItem('auth_pin', pin);
     bukaApp();
   } else {
     document.getElementById('gate-err').style.display = 'block';
@@ -238,7 +303,6 @@ function bukaApp() {
   muatData();
 }
 
-/* Cek sesi tersimpan saat halaman dibuka */
 (async function cekSesi() {
   const tersimpan = localStorage.getItem('auth_pin');
   if (tersimpan) {
@@ -362,23 +426,38 @@ async function muatData() {
   if (json.ok) { semuaData = json.daftar; renderTabel(); }
 }
 
+/* TAMBAHAN: Statistik cepat dari data yang sudah dimuat */
+function renderStats() {
+  const total = semuaData.length;
+  const terjual = semuaData.filter(d => d.pemilik && d.pemilik.trim() !== '').length;
+  const stok = total - terjual;
+  const anomali = semuaData.filter(d => !String(d.id).toUpperCase().startsWith('MULTI-') && Number(d.totalScan) > 10).length;
+  document.getElementById('stats-bar').innerHTML =
+    '<div class="stat-box"><span>Total Kode</span><b>' + total + '</b></div>' +
+    '<div class="stat-box"><span>Ada Pemilik</span><b>' + terjual + '</b></div>' +
+    '<div class="stat-box"><span>Stok Kosong</span><b>' + stok + '</b></div>' +
+    '<div class="stat-box' + (anomali ? ' alert' : '') + '"><span>Scan &gt;10x</span><b>' + anomali + '</b></div>';
+}
+
 function renderTabel() {
+  renderStats(); // TAMBAHAN
   const q = document.getElementById('cari').value.trim().toLowerCase();
   let data = semuaData.filter(d =>
     !q || d.id.toLowerCase().includes(q) || d.pemilik.toLowerCase().includes(q));
   const total = data.length;
-  if (!tampilSemua) data = data.slice(-30).reverse(); // 30 terbaru
+  if (!tampilSemua) data = data.slice(-30).reverse();
   else data = data.slice().reverse();
 
   const tb = document.getElementById('tbody');
   if (!data.length) {
     tb.innerHTML = '<tr><td colspan="7" class="kosong">Belum ada data.</td></tr>';
   } else {
-    tb.innerHTML = data.map(d =>
-      '<tr><td><b>' + esc(d.id) + '</b></td><td>' + esc(d.nama) + '</td><td>' + esc(d.ukuran) + '</td>' +
+    tb.innerHTML = data.map(d => {
+      const isMulti = String(d.id).toUpperCase().startsWith('MULTI-');
+      return '<tr><td><b>' + esc(d.id) + '</b>' + (isMulti ? '<span class="badge-multi">MULTI</span>' : '') + '</td><td>' + esc(d.nama) + '</td><td>' + esc(d.ukuran) + '</td>' +
       '<td>' + esc(d.pemilik || '—') + '</td><td>' + esc(d.tanggal || '—') + '</td><td>' + d.totalScan + '</td>' +
-      '<td><button class="btn btn-kecil" onclick=\'editDariTabel("' + esc(d.id) + '")\'>Edit</button></td></tr>'
-    ).join('');
+      '<td><button class="btn btn-kecil" onclick=\'editDariTabel("' + esc(d.id) + '")\'>Edit</button></td></tr>';
+    }).join('');
   }
   document.getElementById('info-jumlah').textContent =
     tampilSemua ? ('Menampilkan semua ' + total + ' data') : ('30 terbaru dari ' + total + ' data');
@@ -398,16 +477,81 @@ function editDariTabel(id) {
 
 /* ===================== PEMBUAT QR ===================== */
 function urlDariKode(kode) {
-  // Otomatis memakai domain tempat admin.html berada (domain Vercel Anda)
   return location.origin + '/?id=' + encodeURIComponent(kode);
+}
+
+/* TAMBAHAN: Switch Mode Standar vs Multi-Scan */
+function setModeQR(mode) {
+  modeQR = mode;
+  document.getElementById('mode-standar').classList.toggle('btn-utama', mode === 'standar');
+  document.getElementById('mode-multi').classList.toggle('btn-utama', mode === 'multi');
+  const inp = document.getElementById('qr-kode');
+  const info = document.getElementById('mode-info');
+  const batchPref = document.getElementById('batch-prefix');
+  if (mode === 'multi') {
+    inp.placeholder = 'Contoh: MULTI-001';
+    batchPref.value = 'MULTI-';
+    info.innerHTML = '<b>Mode Multi-Scan (MULTI-):</b> Bisa di-scan atau dibuka berkali-kali tanpa peringatan batas scan dan langsung verifikasi 1x klik/scan. <b>Wajib daftarkan kode ke Form Admin agar terbaca resmi.</b>';
+  } else {
+    inp.placeholder = 'Contoh: AUTH-014';
+    batchPref.value = 'AUTH-';
+    info.innerHTML = '<b>Mode Standar (AUTH-):</b> Wajib 2x scan (anti-copy) dan memunculkan peringatan jika scan melebihi 10x.';
+  }
+  buatQR();
+}
+
+/* TAMBAHAN: Normalisasi kode saat mode multi-scan */
+function kodeFinalQR() {
+  let kode = document.getElementById('qr-kode').value.trim();
+  if (!kode) return '';
+  if (modeQR === 'multi' && !kode.toUpperCase().startsWith('MULTI-')) {
+    kode = 'MULTI-' + kode;
+  }
+  return kode;
+}
+
+/* TAMBAHAN: Generate nomor seri otomatis berikutnya */
+function isiKodeOtomatis() {
+  const prefix = modeQR === 'multi' ? 'MULTI-' : 'AUTH-';
+  let maxNum = 0;
+  semuaData.forEach(d => {
+    const id = String(d.id || '').toUpperCase();
+    if (id.startsWith(prefix)) {
+      const m = id.slice(prefix.length).match(/^\d+/);
+      if (m) maxNum = Math.max(maxNum, parseInt(m[0], 10));
+    }
+  });
+  const next = prefix + String(maxNum + 1).padStart(3, '0');
+  document.getElementById('qr-kode').value = next;
+  buatQR();
+  toast('Kode baru: ' + next);
+}
+
+/* TAMBAHAN: Kirim kode QR langsung ke Form Data Pemilik */
+function kirimKeForm() {
+  const kode = kodeFinalQR();
+  if (!kode) return;
+  formBaru();
+  document.getElementById('f-id').value = kode;
+  if (modeQR === 'multi') {
+    document.getElementById('f-pemilik').value = 'Public / Multi-Scan Official';
+    document.getElementById('f-ukuran').value = 'All Size';
+  }
+  document.getElementById('sec-form').scrollIntoView({ behavior: 'smooth' });
+  toast('Kode ' + kode + ' masuk ke form. Lengkapi lalu Simpan.');
 }
 
 let qrDataURL = '';
 function buatQR() {
-  const kode = document.getElementById('qr-kode').value.trim();
+  const kode = kodeFinalQR();
   const img = document.getElementById('qr-img');
   const btn = document.getElementById('btn-unduh');
-  if (!kode) { img.style.display = 'none'; btn.style.display = 'none'; document.getElementById('qr-url').value = ''; return; }
+  const btnForm = document.getElementById('btn-ke-form');
+  if (!kode) {
+    img.style.display = 'none'; btn.style.display = 'none'; btnForm.style.display = 'none';
+    document.getElementById('qr-url').value = '';
+    return;
+  }
   const url = urlDariKode(kode);
   document.getElementById('qr-url').value = url;
   QRCode.toDataURL(url, { width: 600, margin: 2, color: { dark: '#000000', light: '#FFFFFF' } },
@@ -417,6 +561,7 @@ function buatQR() {
       img.src = dataURL;
       img.style.display = 'block';
       btn.style.display = 'inline-flex';
+      btnForm.style.display = 'inline-flex';
     });
 }
 
@@ -428,13 +573,36 @@ function salinURL() {
 }
 
 function unduhQR() {
-  const kode = document.getElementById('qr-kode').value.trim();
+  const kode = kodeFinalQR();
   if (!qrDataURL) return;
   const a = document.createElement('a');
   a.href = qrDataURL;
   a.download = 'QR-' + kode + '.png';
   a.click();
   toast('QR Code diunduh');
+}
+
+/* TAMBAHAN: Generator Batch QR Siap Cetak */
+async function buatBatchQR() {
+  const prefix = document.getElementById('batch-prefix').value.trim() || 'AUTH-';
+  const start = parseInt(document.getElementById('batch-start').value, 10);
+  const end = parseInt(document.getElementById('batch-end').value, 10);
+  if (isNaN(start) || isNaN(end) || start > end) { alert('Rentang nomor tidak valid.'); return; }
+  if (end - start + 1 > 50) { alert('Maksimal 50 QR sekali generate agar HP tidak berat.'); return; }
+
+  const area = document.getElementById('batch-print-area');
+  area.innerHTML = '';
+  for (let i = start; i <= end; i++) {
+    const kode = prefix + String(i).padStart(3, '0');
+    const url = urlDariKode(kode);
+    const dataURL = await QRCode.toDataURL(url, { width: 320, margin: 1, color: { dark: '#000000', light: '#FFFFFF' } });
+    const div = document.createElement('div');
+    div.className = 'batch-item';
+    div.innerHTML = '<img src="' + dataURL + '" alt="' + esc(kode) + '"><div>' + esc(kode) + '</div>';
+    area.appendChild(div);
+  }
+  document.getElementById('btn-cetak-batch').style.display = 'inline-flex';
+  toast((end - start + 1) + ' QR siap cetak');
 }
 
 /* ===================== UTIL ===================== */
